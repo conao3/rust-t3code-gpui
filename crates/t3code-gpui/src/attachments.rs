@@ -1,3 +1,4 @@
+use std::io::Read as _;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -15,13 +16,17 @@ pub struct Pending {
     pub bytes: Arc<Vec<u8>>,
 }
 
+fn limit_for(mime_type: &str) -> usize {
+    if mime_type.starts_with("image/") {
+        MAX_IMAGE_BYTES
+    } else {
+        MAX_FILE_BYTES
+    }
+}
+
 impl Pending {
     pub fn new(name: String, mime_type: String, bytes: Vec<u8>) -> Result<Self> {
-        let limit = if mime_type.starts_with("image/") {
-            MAX_IMAGE_BYTES
-        } else {
-            MAX_FILE_BYTES
-        };
+        let limit = limit_for(&mime_type);
         if bytes.is_empty() {
             bail!("{name} is empty");
         }
@@ -44,9 +49,26 @@ impl Pending {
             .and_then(|n| n.to_str())
             .with_context(|| format!("{} has no file name", path.display()))?
             .to_string();
-        let bytes =
-            std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-        Self::new(name, mime_for(path).to_string(), bytes)
+        let mime_type = mime_for(path).to_string();
+        let limit = limit_for(&mime_type);
+        let metadata =
+            std::fs::metadata(path).with_context(|| format!("cannot read {}", path.display()))?;
+        if !metadata.is_file() {
+            bail!("{} is not a regular file", path.display());
+        }
+        if metadata.len() > limit as u64 {
+            bail!(
+                "{name} is larger than the {} MiB T3 accepts",
+                limit / 1024 / 1024
+            );
+        }
+        let file =
+            std::fs::File::open(path).with_context(|| format!("cannot read {}", path.display()))?;
+        let mut bytes = Vec::new();
+        file.take(limit as u64 + 1)
+            .read_to_end(&mut bytes)
+            .with_context(|| format!("cannot read {}", path.display()))?;
+        Self::new(name, mime_type, bytes)
     }
 }
 
@@ -118,5 +140,82 @@ mod tests {
             ("notes.md", "text/markdown")
         );
         assert_eq!(pending.bytes.len(), 4);
+    }
+
+    #[test]
+    fn oversized_file_on_disk_is_refused_without_reading() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.bin");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(MAX_FILE_BYTES as u64 + 1).unwrap();
+        drop(file);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        }
+
+        let err = Pending::from_path(&path).unwrap_err();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        assert!(
+            err.to_string().contains("50 MiB"),
+            "expected size limit error, got: {err:#}"
+        );
+
+        let image = dir.path().join("big.png");
+        let file = std::fs::File::create(&image).unwrap();
+        file.set_len(MAX_IMAGE_BYTES as u64 + 1).unwrap();
+        drop(file);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o000)).unwrap();
+        }
+
+        let err = Pending::from_path(&image).unwrap_err();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        assert!(
+            err.to_string().contains("10 MiB"),
+            "expected image size limit error, got: {err:#}"
+        );
+    }
+
+    #[test]
+    fn non_regular_files_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = Pending::from_path(dir.path()).unwrap_err();
+        assert!(
+            err.to_string().contains("not a regular file"),
+            "expected non-regular file error, got: {err:#}"
+        );
+
+        #[cfg(unix)]
+        {
+            let fifo = dir.path().join("pipe.txt");
+            let status = std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap();
+            assert!(status.success(), "mkfifo failed");
+            let err = Pending::from_path(&fifo).unwrap_err();
+            assert!(
+                err.to_string().contains("not a regular file"),
+                "expected non-regular file error for FIFO, got: {err:#}"
+            );
+        }
     }
 }
