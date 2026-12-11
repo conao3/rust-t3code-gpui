@@ -129,3 +129,7 @@ The minimap geometry in `crates/t3code-gpui/src/app/minimap.rs` follows T3 Code 
 RaTeX 0.1.16 (`ratex-parser`, `ratex-layout`, `ratex-types`, and `ratex-svg`) renders equations with embedded KaTeX glyph outlines. Its MIT license is retained in `crates/t3code-gpui/assets/licenses/RaTeX-MIT.txt`; the font notices and SIL Open Font License 1.1 are retained alongside it as `KaTeX-fonts-NOTICE.txt` and `SIL-OFL-1.1.txt`.
 
 Pelago 0.1.0 at revision `12676af43b6e9cd5046f5af0403a3666329eb001` renders Mermaid diagrams in Rust. It derives from Obsidian Pele; both copyright notices and its MIT license are retained in `crates/t3code-gpui/assets/licenses/Pelago-MIT.txt`.
+
+## Syntax palettes
+
+`crates/t3code-gpui/assets/pierre-{light,dark}.json` are syntax palettes from `@pierre/highlights` 0.2.0 (`@pierre/theme`, distributed under Apache-2.0) and derive from `primer/github-vscode-theme` (MIT). The Apache-2.0 license and MIT attribution notice are retained in `crates/t3code-gpui/assets/PIERRE-LICENSE` and `crates/t3code-gpui/assets/PIERRE-NOTICE.md` and installed with the application notices.

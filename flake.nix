@@ -83,6 +83,8 @@
               install -Dm644 vendor/accesskit_atspi_common/LICENSE-MIT $out/share/doc/t3code-gpui/AccessKit-LICENSE-MIT
               install -Dm644 vendor/accesskit_atspi_common/LICENSE.chromium $out/share/doc/t3code-gpui/AccessKit-LICENSE.chromium
               install -Dm644 crates/t3code-gpui/assets/Inter-LICENSE.txt $out/share/doc/t3code-gpui/Inter-LICENSE.txt
+              install -Dm644 crates/t3code-gpui/assets/PIERRE-LICENSE $out/share/doc/t3code-gpui/PIERRE-LICENSE
+              install -Dm644 crates/t3code-gpui/assets/PIERRE-NOTICE.md $out/share/doc/t3code-gpui/PIERRE-NOTICE.md
               install -m644 crates/t3code-gpui/assets/licenses/{RaTeX-MIT,KaTeX-fonts-NOTICE,SIL-OFL-1.1,Pelago-MIT}.txt $out/share/doc/t3code-gpui/
               install -Dm644 crates/t3code-gpui/assets/licenses/Unicode-3.0.txt $out/share/doc/t3code-gpui/Unicode-3.0.txt
               install -Dm644 crates/t3-terminal/assets/Ghostty-LICENSE $out/share/doc/t3code-gpui/Ghostty-LICENSE
