@@ -1,4 +1,5 @@
-use std::os::unix::fs::PermissionsExt;
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -99,11 +100,28 @@ impl Config {
                 .with_context(|| format!("cannot create {}", dir.display()))?;
         }
         let partial = path.with_extension("json.partial");
-        std::fs::write(&partial, format!("{text}\n"))
-            .with_context(|| format!("cannot write {}", partial.display()))?;
-        std::fs::set_permissions(&partial, std::fs::Permissions::from_mode(0o600))?;
-        std::fs::rename(&partial, path)
-            .with_context(|| format!("cannot replace {}", path.display()))
+        let result = (|| -> Result<()> {
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&partial)
+                .with_context(|| format!("cannot create {}", partial.display()))?;
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))
+                .with_context(|| format!("cannot secure {}", partial.display()))?;
+            file.write_all(format!("{text}\n").as_bytes())
+                .with_context(|| format!("cannot write {}", partial.display()))?;
+            file.sync_all()
+                .with_context(|| format!("cannot flush {}", partial.display()))?;
+            drop(file);
+            std::fs::rename(&partial, path)
+                .with_context(|| format!("cannot replace {}", path.display()))
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&partial);
+        }
+        result
     }
 
     pub fn find(&self, label: &str) -> Option<&Environment> {
@@ -114,7 +132,6 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
     const VALID: &str =
         r#"{"environments":[{"label":"eos","httpBaseUrl":"http://127.0.0.1:3774","token":"abc"}]}"#;
@@ -174,6 +191,52 @@ mod tests {
             environments: vec![],
         };
         assert!(empty.save(&path).is_err());
+    }
+
+    #[test]
+    fn partial_file_is_created_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t3code-gpui/environments.json");
+        let partial = path.with_extension("json.partial");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&partial, "stale").unwrap();
+        std::fs::set_permissions(&partial, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        let config = Config {
+            environments: vec![Environment {
+                label: "eos".into(),
+                http_base_url: "http://127.0.0.1:3773".into(),
+                token: "secret".into(),
+            }],
+        };
+        config.save(&path).unwrap();
+
+        assert!(!partial.exists());
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(Config::load(&path).unwrap(), config);
+    }
+
+    #[test]
+    fn failed_save_removes_partial_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t3code-gpui/environments.json");
+        let partial = path.with_extension("json.partial");
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(&partial, "stale").unwrap();
+        std::fs::set_permissions(&partial, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        let config = Config {
+            environments: vec![Environment {
+                label: "eos".into(),
+                http_base_url: "http://127.0.0.1:3773".into(),
+                token: "secret".into(),
+            }],
+        };
+        assert!(config.save(&path).is_err());
+        assert!(!partial.exists());
     }
 
     #[test]
